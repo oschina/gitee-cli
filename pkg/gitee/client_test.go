@@ -3,6 +3,7 @@ package gitee
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -152,6 +153,56 @@ func TestDo_errorEnvelopeWith2xxMessage(t *testing.T) {
 	}
 	if apiErr.Message != "2FA required" {
 		t.Fatalf("unexpected message: %q", apiErr.Message)
+	}
+}
+
+func TestDo_errorEnvelopeWith2xxStatusData(t *testing.T) {
+	// Documented error shape {"status":N,"data":null,"message":"..."}; all keys
+	// are envelope fields so it must still be surfaced as an error.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `{"status":404,"data":null,"message":"404 Not Found"}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient("tok", WithBaseURL(srv.URL))
+	req, _ := c.newRequest(context.Background(), http.MethodPost, "/repos/o/issues", nil, nil)
+	err := c.do(req, &Issue{})
+	apiErr, ok := err.(*ErrorResponse)
+	if !ok {
+		t.Fatalf("expected *ErrorResponse, got %T", err)
+	}
+	if apiErr.Message != "404 Not Found" {
+		t.Fatalf("unexpected message: %q", apiErr.Message)
+	}
+}
+
+func TestDo_successPayloadWithMessageNotError(t *testing.T) {
+	// Regression: the merge success body {"sha":...,"merged":true,"message":"..."}
+	// carries a "message" field and was misclassified as an error envelope.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `{"sha":"4dda02ff531017856d1f7c0a4769a74006f402ac","merged":true,"message":"Pull Request 已成功合并"}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient("tok", WithBaseURL(srv.URL))
+	req, _ := c.newRequest(context.Background(), http.MethodPut, "/repos/o/r/pulls/1/merge", nil, nil)
+	var got struct {
+		Sha     string `json:"sha"`
+		Merged  bool   `json:"merged"`
+		Message string `json:"message"`
+	}
+	if err := c.do(req, &got); err != nil {
+		t.Fatalf("success payload with message must not be treated as an error: %v", err)
+	}
+	if !got.Merged || got.Sha == "" {
+		t.Fatalf("unexpected payload: %+v", got)
+	}
+	// Nil decode targets (MergePull and friends) must not error either.
+	req2, _ := c.newRequest(context.Background(), http.MethodPut, "/repos/o/r/pulls/1/merge", nil, nil)
+	if err := c.do(req2, nil); err != nil {
+		t.Fatalf("success message body with nil target must not error: %v", err)
 	}
 }
 
