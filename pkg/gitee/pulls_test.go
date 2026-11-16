@@ -3,6 +3,7 @@ package gitee
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -183,5 +184,20 @@ func TestMergePull_defaultMethod(t *testing.T) {
 	c := NewClient("tok", WithBaseURL(srv.URL))
 	if err := c.MergePull(context.Background(), "owner", "repo", 1, "", false); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMergePull_successBodyWithMessage(t *testing.T) {
+	// Regression: the real 200 response carries a "message" field and was
+	// misclassified as a 2xx error envelope.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `{"sha":"4dda02ff531017856d1f7c0a4769a74006f402ac","merged":true,"message":"Pull Request 已成功合并"}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient("tok", WithBaseURL(srv.URL))
+	if err := c.MergePull(context.Background(), "owner", "repo", 1, "merge", false); err != nil {
+		t.Fatalf("merge success body must not error: %v", err)
 	}
 }

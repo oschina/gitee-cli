@@ -120,16 +120,46 @@ func rawJSONStrings(raw json.RawMessage) string {
 // validation failures (for example, an account that has not completed 2FA).
 // Without this check the payload decodes into a zero-value result and the
 // command reports success.
+//
+// A body is only treated as an envelope when every top-level key belongs to
+// the error-shape set: success payloads legitimately carry a "message" field
+// (e.g. merge returns {"sha":"...","merged":true,"message":"..."}), so the
+// presence of any other key means the object is a real payload.
 func apiErrorEnvelope(body []byte, status int) error {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &obj); err != nil {
+		return nil
+	}
+	for key := range obj {
+		if !errorEnvelopeKeys[key] {
+			return nil
+		}
 	}
 	msg := errorEnvelopeMessage(trimmed)
 	if msg == "" {
 		return nil
 	}
 	return &ErrorResponse{StatusCode: status, Message: msg}
+}
+
+// errorEnvelopeKeys enumerates the top-level fields of the error shapes Gitee
+// reports: bare {"message": ...}, validation {"base": [...]}/{"messages":[...]},
+// the documented {"status":N,"data":null,"message":"..."} body, and the
+// GitHub-compatible {"message","documentation_url","errors"} envelope.
+var errorEnvelopeKeys = map[string]bool{
+	"message":           true,
+	"messages":          true,
+	"base":              true,
+	"error":             true,
+	"errors":            true,
+	"documentation_url": true,
+	"status":            true,
+	"code":              true,
+	"data":              true,
 }
 
 type ErrorResponse struct {
