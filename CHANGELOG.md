@@ -5,6 +5,19 @@ format follows Keep a Changelog, and releases use Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-11-16
+
+### Fixed
+
+- Stop `gitee pr merge` from reporting failure on a successful merge whose
+  HTTP 200 body carries a `message` field (`{"sha":"...","merged":true,
+  "message":"..."}`). A 2xx body is now treated as an error only when every
+  top-level key belongs to a known error envelope, so payloads with `sha`,
+  `merged`, or other business fields are no longer misclassified.
+- Keep the existing 2xx error detection intact: bodies made up solely of
+  envelope fields (`message`, `messages`, `base`, `status`, `data`) are still
+  reported as API errors.
+
 ## [0.3.3] - 2026-11-02
 
 ### Fixed
