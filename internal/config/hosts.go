@@ -105,6 +105,24 @@ func TokenForHost(hostname string) (string, error) {
 	return hc.Token, nil
 }
 
+// TokenForGiteeCom returns the token that belongs to gitee.com, or "" when the
+// user has not logged in there. The self-update check always queries the public
+// gitee.com API, so a token issued for a private Gitee instance is never sent
+// to gitee.com.
+func TokenForGiteeCom() string {
+	if host := viper.GetString(KeyHost); host == "" || host == DefaultHost {
+		token, err := Token()
+		if err != nil {
+			return ""
+		}
+		return token
+	}
+	if hc, ok := GetHostConfig(DefaultHost); ok {
+		return hc.Token
+	}
+	return ""
+}
+
 func APIPrefixForHost(hostname string) string {
 	if hostname == "" || hostname == DefaultHost {
 		return APIPrefix()

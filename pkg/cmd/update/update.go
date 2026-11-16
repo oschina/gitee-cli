@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gitee.com/oschina/gitee-cli/internal/build"
+	"gitee.com/oschina/gitee-cli/internal/config"
 	internalupdate "gitee.com/oschina/gitee-cli/internal/update"
 	"gitee.com/oschina/gitee-cli/pkg/cmdutil"
 )
@@ -21,7 +22,9 @@ type commandDependencies struct {
 
 func NewUpdateCmd(f *cmdutil.Factory) *cobra.Command {
 	return newUpdateCmd(f, commandDependencies{
-		check:   internalupdate.CheckForUpdate,
+		check: func(version string) (*internalupdate.ReleaseInfo, error) {
+			return internalupdate.CheckForUpdate(version, internalupdate.CheckOptions{Token: config.TokenForGiteeCom()})
+		},
 		detect:  internalupdate.DetectInstallation,
 		apply:   internalupdate.ApplyUpdate,
 		pending: internalupdate.ApplyPendingUpdate,

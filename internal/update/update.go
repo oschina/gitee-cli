@@ -37,22 +37,34 @@ const (
 	releasePageURL   = "https://gitee.com/oschina/gitee-cli/releases/tag/"
 )
 
-var httpGetFn = func(url string) (*http.Response, error) {
+// CheckOptions controls how the release check authenticates.
+type CheckOptions struct {
+	// Token is the gitee.com API token. Gitee rate-limits anonymous /api/v5
+	// requests per IP and per day, so a token is preferred. When Token is empty,
+	// or the API rejects it with 401, the check degrades to an anonymous
+	// request instead of failing.
+	Token string
+}
+
+var httpGetFn = func(url, token string) (*http.Response, error) {
 	client := &http.Client{Timeout: 5 * time.Second}
-	req, err := newUpdateRequest(url)
+	req, err := newUpdateRequest(url, token)
 	if err != nil {
 		return nil, err
 	}
 	return client.Do(req)
 }
 
-func newUpdateRequest(url string) (*http.Request, error) {
+func newUpdateRequest(url, token string) (*http.Request, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", build.UserAgent())
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	return req, nil
 }
 
@@ -67,16 +79,16 @@ func ensureVPrefix(v string) string {
 	return v
 }
 
-func CheckForUpdate(currentVersion string) (*ReleaseInfo, error) {
+func CheckForUpdate(currentVersion string, opts CheckOptions) (*ReleaseInfo, error) {
 	if _, ok := normalizeVersion(currentVersion); !ok {
 		return nil, nil
 	}
-	return checkForUpdate(currentVersion)
+	return checkForUpdate(currentVersion, opts)
 }
 
-func checkForUpdate(currentVersion string) (*ReleaseInfo, error) {
+func checkForUpdate(currentVersion string, opts CheckOptions) (*ReleaseInfo, error) {
 	normalized, _ := normalizeVersion(currentVersion)
-	release, err := fetchLatestRelease()
+	release, err := fetchLatestRelease(opts.Token)
 	if err != nil {
 		return nil, err
 	}
@@ -100,14 +112,21 @@ type releaseResponse struct {
 	Assets  []ReleaseAsset `json:"assets"`
 }
 
-func fetchLatestRelease() (*releaseResponse, error) {
-	resp, err := httpGetFn(latestReleaseURL)
+func fetchLatestRelease(token string) (*releaseResponse, error) {
+	resp, err := httpGetFn(latestReleaseURL, token)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+
+	// The stored token may be expired, revoked, or issued for another host.
+	// Degrade to an anonymous check rather than failing outright; anonymous
+	// requests are rate-limited per IP, so this is the last resort.
+	if resp.StatusCode == http.StatusUnauthorized && token != "" {
+		return fetchLatestRelease("")
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status: %d", resp.StatusCode)
+		return nil, releaseStatusError(resp.StatusCode, token != "")
 	}
 	var release releaseResponse
 	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
@@ -116,7 +135,18 @@ func fetchLatestRelease() (*releaseResponse, error) {
 	return &release, nil
 }
 
-func CheckForUpdateCached(currentVersion, cachePath string, maxAge time.Duration) (*ReleaseInfo, error) {
+// releaseStatusError turns a non-200 release response into an actionable error.
+func releaseStatusError(status int, tokenUsed bool) error {
+	switch {
+	case tokenUsed && status == http.StatusForbidden:
+		return fmt.Errorf("HTTP %d: the stored token was rejected; run `gitee auth login` and retry", status)
+	case !tokenUsed && (status == http.StatusForbidden || status == http.StatusTooManyRequests):
+		return fmt.Errorf("HTTP %d: Gitee rate-limits anonymous API requests per IP and per day; run `gitee auth login` so the check can use your token, or retry later", status)
+	}
+	return fmt.Errorf("unexpected status: %d", status)
+}
+
+func CheckForUpdateCached(currentVersion, cachePath string, maxAge time.Duration, opts CheckOptions) (*ReleaseInfo, error) {
 	normalized, ok := normalizeVersion(currentVersion)
 	if !ok {
 		return nil, nil
@@ -126,7 +156,7 @@ func CheckForUpdateCached(currentVersion, cachePath string, maxAge time.Duration
 		return cached.Latest, nil
 	}
 
-	info, err := checkForUpdate(currentVersion)
+	info, err := checkForUpdate(currentVersion, opts)
 	if err != nil {
 		return nil, err
 	}

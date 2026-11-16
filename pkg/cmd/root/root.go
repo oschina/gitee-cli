@@ -116,7 +116,8 @@ func Execute(ctx context.Context, f *cmdutil.Factory) {
 	if !skipUpdateForArgs(args) && update.ShouldCheck(config.UpdateCheckEnabled(), hasQuietFlag(args)) {
 		updateCh = make(chan *update.ReleaseInfo, 1)
 		go func() {
-			info, _ := update.CheckForUpdateCached(build.Version, config.UpdateCachePath(), 24*time.Hour)
+			info, _ := update.CheckForUpdateCached(build.Version, config.UpdateCachePath(), 24*time.Hour,
+				update.CheckOptions{Token: config.TokenForGiteeCom()})
 			updateCh <- info
 		}()
 	}

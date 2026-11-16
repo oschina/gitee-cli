@@ -83,7 +83,7 @@ func findAsset(assets []ReleaseAsset, name string) (ReleaseAsset, bool) {
 }
 
 func downloadFile(ctx context.Context, sourceURL, destination string, maxSize int64) error {
-	req, err := newUpdateRequest(sourceURL)
+	req, err := newUpdateRequest(sourceURL, "")
 	if err != nil {
 		return err
 	}
